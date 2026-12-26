@@ -8,24 +8,38 @@ on:
 
 jobs:
   test:
+    name: test (${{ matrix.os }}, ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
         python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
-    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
           allow-prereleases: true
+
+      - name: Extract AYML source archive
+        run: python -c "import glob,zipfile; z=glob.glob('AYML_Atlas_V1_6_1_COMPLET_DOCS_CORRIGE*.zip'); assert z, 'AYML source ZIP not found'; zipfile.ZipFile(z[0]).extractall('ayml_src')"
+
+      - name: Locate AYML project directory
+        run: python -c "import os; roots=[os.path.abspath(r) for r,_,f in os.walk('ayml_src') if 'ayml.py' in f]; assert len(roots)==1, f'Expected exactly one ayml.py, found: {roots}'; open(os.environ['GITHUB_ENV'],'a',encoding='utf-8').write('AYML_DIR='+roots[0]+os.linesep)"
+
       - name: Syntax check
         run: python -m compileall -q .
+        working-directory: ${{ env.AYML_DIR }}
+
       - name: System info & Check
         run: |
           python ayml.py --system-info
           python ayml.py --check
+        working-directory: ${{ env.AYML_DIR }}
+
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
+        working-directory: ${{ env.AYML_DIR }}
