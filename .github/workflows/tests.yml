@@ -37,7 +37,7 @@ jobs:
 
       - name: Locate AYML project directory
         run: |
-          python -c "import os; roots=[os.path.abspath(r) for r,_,f in os.walk('ayml_src') if 'ayml.py' in f]; assert len(roots)==1, f'Expected exactly one ayml.py, found: {roots}'; open(os.environ['GITHUB_ENV'],'a',encoding='utf-8').write('AYML_DIR='+roots[0]+os.linesep)"
+          python -c "import os; roots=[os.path.abspath(r) for r,_,f in os.walk('ayml_src') if 'ayml.py' in f]; assert len(roots)==1, f'Expected exactly one ayml.py, found: {roots}'; open(os.environ['GITHUB_ENV'],'a',encoding='utf-8',newline='\n').write('AYML_DIR='+roots[0]+'\n')"
 
       - name: Syntax check
         run: |
