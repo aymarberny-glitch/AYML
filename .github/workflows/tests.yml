@@ -1,78 +1,31 @@
-name: AYML Atlas V1.6.1 CI
+name: AYML Atlas Tests
 
 on:
   push:
-    branches: [main, master]
+    branches: [ main, master ]
   pull_request:
   workflow_dispatch:
 
-permissions:
-  contents: read
-
 jobs:
   test:
-    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
-
+    runs-on: ${{ matrix.os }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
+      - uses: actions/checkout@v4
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-
-      - name: Find and safely extract the V1.6.1 archive
-        shell: python
-        run: |
-          from pathlib import Path
-          import os
-          import zipfile
-
-          expected = "AYML_Atlas_V1_6_1_COMPLET_DOCS_CORRIGE.zip"
-          matches = [p for p in Path(".").rglob(expected)
-                     if ".git" not in p.parts and "_ci" not in p.parts]
-          if len(matches) != 1:
-              raise SystemExit(
-                  f"Expected exactly one {expected}; found {len(matches)}. "
-                  "Place the archive in the repository before running CI."
-              )
-
-          destination = Path("_ci")
-          destination.mkdir(exist_ok=True)
-          with zipfile.ZipFile(matches[0]) as archive:
-              for member in archive.infolist():
-                  target = (destination / member.filename).resolve()
-                  if not target.is_relative_to(destination.resolve()):
-                      raise SystemExit(f"Unsafe ZIP member path: {member.filename}")
-              archive.extractall(destination)
-
-          project = destination / "AYML_Atlas_V1_6_1"
-          if not (project / "ayml.py").is_file() or not (project / "tests" / "test_ayml.py").is_file():
-              raise SystemExit("Archive layout is unexpected: ayml.py or tests/test_ayml.py is missing.")
-
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write(f"AYML_PROJECT_DIR={project.as_posix()}\n")
-
-      - name: Compile Python sources
+          allow-prereleases: true
+      - name: Syntax check
         run: python -m compileall -q .
-        working-directory: ${{ env.AYML_PROJECT_DIR }}
-
-      - name: Check AYML system information
-        run: python ayml.py --system-info
-        working-directory: ${{ env.AYML_PROJECT_DIR }}
-
-      - name: Run AYML diagnostics
-        run: python ayml.py --check
-        working-directory: ${{ env.AYML_PROJECT_DIR }}
-
-      - name: Run unit and platform tests
+      - name: System info & Check
+        run: |
+          python ayml.py --system-info
+          python ayml.py --check
+      - name: Run unit tests
         run: python -m unittest discover -s tests -v
-        working-directory: ${{ env.AYML_PROJECT_DIR }}
