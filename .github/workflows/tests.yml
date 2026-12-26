@@ -1,4 +1,4 @@
-name: AYML Atlas V1.6.1 CI
+name: AYML Atlas V1.7.0 CI
 
 on:
   push:
@@ -13,8 +13,7 @@ jobs:
   test:
     name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -22,8 +21,7 @@ jobs:
         python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
@@ -31,26 +29,20 @@ jobs:
           python-version: ${{ matrix.python-version }}
           allow-prereleases: true
 
-      - name: Extract AYML source archive
+      - name: Extract AYML V1.7.0 archive
         run: |
-          python -c "import glob,zipfile; z=glob.glob('AYML_Atlas_V1_6_1_COMPLET_DOCS_CORRIGE*.zip'); assert z, 'AYML source ZIP not found'; zipfile.ZipFile(z[0]).extractall('ayml_src')"
+          python -c "import glob, zipfile; files=glob.glob('AYML_Atlas_V1_7_0*.zip'); assert len(files) == 1, f'Expected exactly one V1.7.0 ZIP, found: {files}'; zipfile.ZipFile(files[0]).extractall('.')"
 
-      - name: Locate AYML project directory
-        run: |
-          python -c "import os; roots=[os.path.abspath(r) for r,_,f in os.walk('ayml_src') if 'ayml.py' in f]; assert len(roots)==1, f'Expected exactly one ayml.py, found: {roots}'; open(os.environ['GITHUB_ENV'],'a',encoding='utf-8',newline='\n').write('AYML_DIR='+roots[0]+'\n')"
+      - name: Install dependencies
+        run: python -m pip install -r AYML_Atlas_V1_7_0/requirements.txt
 
       - name: Syntax check
-        run: |
-          python -m compileall -q .
-        working-directory: ${{ env.AYML_DIR }}
+        run: python -m compileall -q AYML_Atlas_V1_7_0
 
       - name: System info and diagnostics
         run: |
-          python ayml.py --system-info
-          python ayml.py --check
-        working-directory: ${{ env.AYML_DIR }}
+          python AYML_Atlas_V1_7_0/ayml.py --system-info
+          python AYML_Atlas_V1_7_0/ayml.py --check
 
       - name: Run unit tests
-        run: |
-          python -m unittest discover -s tests -v
-        working-directory: ${{ env.AYML_DIR }}
+        run: python -m unittest discover -s AYML_Atlas_V1_7_0/tests -v
