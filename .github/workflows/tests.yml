@@ -32,45 +32,48 @@ jobs:
         shell: bash
         run: |
           python - <<'PY'
+          import os
           import zipfile
           from pathlib import Path
 
-          zips = list(Path(".").glob("AYML_Atlas_V1_8_0_CORRIGE.zip"))
-          if len(zips) != 1:
-              raise SystemExit("Expected exactly one V1.8.0 corrected ZIP")
+          zip_file = Path("AYML_Atlas_V1_8_0_CORRIGE.zip")
+
+          if not zip_file.is_file():
+              raise SystemExit("AYML V1.8.0 ZIP not found")
 
           destination = Path("_ayml_extracted")
           destination.mkdir(exist_ok=True)
 
-          with zipfile.ZipFile(zips[0]) as archive:
+          with zipfile.ZipFile(zip_file) as archive:
               archive.extractall(destination)
 
           matches = list(destination.rglob("ayml.py"))
+
           if len(matches) != 1:
               raise SystemExit(
-                  f"Expected one ayml.py, found {len(matches)}"
+                  f"Expected exactly one ayml.py, found {len(matches)}"
               )
 
-          project = matches[0].parent
-          with open(Path.cwd() / "ayml_path.txt", "w") as f:
-              f.write(str(project.resolve()))
+          project = matches[0].parent.resolve()
 
-          with open(Path.cwd() / "GITHUB_ENV", "a") as f:
-              f.write(f"AYML_DIR={project.resolve()}\n")
+          print("AYML project directory:", project)
 
-          print("AYML directory:", project)
+          env_file = Path(os.environ["GITHUB_ENV"])
+
+          with env_file.open("a", encoding="utf-8") as f:
+              f.write(f"AYML_DIR={project}\n")
+
+          if not (project / "tests").is_dir():
+              raise SystemExit("Tests directory not found")
+
+          print("Extraction successful")
+
           PY
 
-      - name: Install dependencies
-        shell: bash
+      - name: Install Excel dependency
         run: |
           python -m pip install --upgrade pip
-          if [ -f requirements-excel.txt ]; then
-            python -m pip install -r requirements-excel.txt
-          else
-            echo "requirements-excel.txt not found"
-            exit 1
-          fi
+          python -m pip install "openpyxl>=3.1"
         working-directory: ${{ env.AYML_DIR }}
 
       - name: Compile Python files
