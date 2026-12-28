@@ -19,10 +19,6 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
 
-    defaults:
-      run:
-        working-directory: AYML_Atlas_V1_8_0
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -32,22 +28,67 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      - name: Extract AYML V1.8.0 ZIP
+        shell: bash
+        run: |
+          python - <<'PY'
+          import zipfile
+          from pathlib import Path
+
+          zips = list(Path(".").glob("AYML_Atlas_V1_8_0_CORRIGE.zip"))
+          if len(zips) != 1:
+              raise SystemExit("Expected exactly one V1.8.0 corrected ZIP")
+
+          destination = Path("_ayml_extracted")
+          destination.mkdir(exist_ok=True)
+
+          with zipfile.ZipFile(zips[0]) as archive:
+              archive.extractall(destination)
+
+          matches = list(destination.rglob("ayml.py"))
+          if len(matches) != 1:
+              raise SystemExit(
+                  f"Expected one ayml.py, found {len(matches)}"
+              )
+
+          project = matches[0].parent
+          with open(Path.cwd() / "ayml_path.txt", "w") as f:
+              f.write(str(project.resolve()))
+
+          with open(Path.cwd() / "GITHUB_ENV", "a") as f:
+              f.write(f"AYML_DIR={project.resolve()}\n")
+
+          print("AYML directory:", project)
+          PY
+
       - name: Install dependencies
+        shell: bash
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements-excel.txt
+          if [ -f requirements-excel.txt ]; then
+            python -m pip install -r requirements-excel.txt
+          else
+            echo "requirements-excel.txt not found"
+            exit 1
+          fi
+        working-directory: ${{ env.AYML_DIR }}
 
       - name: Compile Python files
         run: python -m compileall -q .
+        working-directory: ${{ env.AYML_DIR }}
 
       - name: Check AYML version
         run: python ayml.py --version
+        working-directory: ${{ env.AYML_DIR }}
 
       - name: Check system information
         run: python ayml.py --system-info
+        working-directory: ${{ env.AYML_DIR }}
 
       - name: Run AYML diagnostic
         run: python ayml.py --check
+        working-directory: ${{ env.AYML_DIR }}
 
       - name: Run complete test suite
         run: python -m unittest discover -s tests -v
+        working-directory: ${{ env.AYML_DIR }}
