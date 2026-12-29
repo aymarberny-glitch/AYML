@@ -1,241 +1,40 @@
 
-import os
-import sys
-import unittest
-import tempfile
-import shutil
-from pathlib import Path
+name: AYML Atlas Tests
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
 
-try:
-    from docx import Document
-    from ayml.modules.word.manager import WordManager
-    from ayml.modules.word.merge import merge_documents
-    from ayml.modules.word.split import split_document
-except Exception as exc:
-    raise RuntimeError(
-        f"Impossible de charger le module Word : {exc}"
-    )
+jobs:
+  tests:
+    name: Tests Python
+    runs-on: ubuntu-latest
 
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-class TestAYMLWordGitHub(unittest.TestCase):
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temp_dir = Path(tempfile.mkdtemp())
-        cls.manager = WordManager()
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          fi
+          pip install python-docx lxml Pillow openpyxl
 
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.temp_dir, ignore_errors=True)
+      - name: Compile Python
+        run: python -m compileall -q .
 
-    def test_01_create_document(self):
-        path = self.temp_dir / "creation.docx"
-        doc = Document()
-        doc.add_paragraph("Test AYML Word")
-        doc.save(path)
-        self.assertTrue(path.exists())
+      - name: Run AYML checks
+        run: python ayml.py --check
 
-    def test_02_read_document(self):
-        path = self.temp_dir / "lecture.docx"
-        doc = Document()
-        doc.add_paragraph("AYML Atlas")
-        doc.save(path)
-
-        result = Document(path)
-        self.assertIn(
-            "AYML Atlas",
-            "\n".join(p.text for p in result.paragraphs)
-        )
-
-    def test_03_add_paragraph(self):
-        path = self.temp_dir / "paragraph.docx"
-        doc = Document()
-        doc.add_paragraph("Premier paragraphe")
-        doc.add_paragraph("Deuxième paragraphe")
-        doc.save(path)
-
-        result = Document(path)
-        self.assertEqual(len(result.paragraphs), 2)
-
-    def test_04_add_heading(self):
-        path = self.temp_dir / "heading.docx"
-        doc = Document()
-        doc.add_heading("Titre AYML", level=1)
-        doc.save(path)
-
-        result = Document(path)
-        self.assertEqual(result.paragraphs[0].text, "Titre AYML")
-
-    def test_05_add_table(self):
-        path = self.temp_dir / "table.docx"
-        doc = Document()
-        table = doc.add_table(rows=2, cols=2)
-        table.cell(0, 0).text = "Nom"
-        table.cell(0, 1).text = "Age"
-        table.cell(1, 0).text = "Aymar"
-        table.cell(1, 1).text = "26"
-        doc.save(path)
-
-        result = Document(path)
-        self.assertEqual(len(result.tables), 1)
-        self.assertEqual(result.tables[0].cell(1, 0).text, "Aymar")
-
-    def test_06_text_formatting(self):
-        path = self.temp_dir / "format.docx"
-        doc = Document()
-        run = doc.add_paragraph().add_run("Texte gras")
-        run.bold = True
-        doc.save(path)
-
-        result = Document(path)
-        self.assertTrue(result.paragraphs[0].runs[0].bold)
-
-    def test_07_page_orientation(self):
-        path = self.temp_dir / "orientation.docx"
-        doc = Document()
-        section = doc.sections[0]
-        section.orientation = 1
-        doc.save(path)
-
-        self.assertTrue(path.exists())
-
-    def test_08_header(self):
-        path = self.temp_dir / "header.docx"
-        doc = Document()
-        doc.sections[0].header.paragraphs[0].text = "AYML Header"
-        doc.save(path)
-
-        result = Document(path)
-        self.assertEqual(
-            result.sections[0].header.paragraphs[0].text,
-            "AYML Header"
-        )
-
-    def test_09_footer(self):
-        path = self.temp_dir / "footer.docx"
-        doc = Document()
-        doc.sections[0].footer.paragraphs[0].text = "AYML Footer"
-        doc.save(path)
-
-        result = Document(path)
-        self.assertEqual(
-            result.sections[0].footer.paragraphs[0].text,
-            "AYML Footer"
-        )
-
-    def test_10_search_text(self):
-        path = self.temp_dir / "search.docx"
-        doc = Document()
-        doc.add_paragraph("Recherche AYML")
-        doc.save(path)
-
-        result = Document(path)
-        text = "\n".join(p.text for p in result.paragraphs)
-        self.assertIn("AYML", text)
-
-    def test_11_replace_text(self):
-        path = self.temp_dir / "replace.docx"
-        doc = Document()
-        doc.add_paragraph("Ancien texte")
-        doc.save(path)
-
-        result = Document(path)
-        for paragraph in result.paragraphs:
-            paragraph.text = paragraph.text.replace(
-                "Ancien", "Nouveau"
-            )
-        result.save(path)
-
-        check = Document(path)
-        self.assertIn("Nouveau", check.paragraphs[0].text)
-
-    def test_12_document_statistics(self):
-        path = self.temp_dir / "statistics.docx"
-        doc = Document()
-        doc.add_paragraph("Un deux trois quatre")
-        doc.save(path)
-
-        result = Document(path)
-        words = sum(
-            len(p.text.split()) for p in result.paragraphs
-        )
-        self.assertEqual(words, 4)
-
-    def test_13_merge_documents(self):
-        first = self.temp_dir / "first.docx"
-        second = self.temp_dir / "second.docx"
-        output = self.temp_dir / "merged.docx"
-
-        d1 = Document()
-        d1.add_paragraph("Document un")
-        d1.save(first)
-
-        d2 = Document()
-        d2.add_paragraph("Document deux")
-        d2.save(second)
-
-        merge_documents([first, second], output)
-
-        self.assertTrue(output.exists())
-        merged = Document(output)
-        content = "\n".join(p.text for p in merged.paragraphs)
-        self.assertIn("Document un", content)
-        self.assertIn("Document deux", content)
-
-    def test_14_split_document(self):
-        source = self.temp_dir / "split_source.docx"
-        output_dir = self.temp_dir / "split_output"
-        output_dir.mkdir()
-
-        doc = Document()
-        doc.add_paragraph("Paragraphe un")
-        doc.add_paragraph("Paragraphe deux")
-        doc.save(source)
-
-        outputs = split_document(
-            source,
-            output_dir,
-            paragraphs_per_file=1
-        )
-
-        self.assertGreaterEqual(len(outputs), 1)
-        for output in outputs:
-            self.assertTrue(Path(output).exists())
-
-    def test_15_invalid_file(self):
-        path = self.temp_dir / "invalid.docx"
-        path.write_text("Not a Word document")
-
-        with self.assertRaises(Exception):
-            Document(path)
-
-    def test_16_source_file_protection(self):
-        source = self.temp_dir / "protected.docx"
-        doc = Document()
-        doc.add_paragraph("Protected")
-        doc.save(source)
-
-        with self.assertRaises(Exception):
-            merge_documents([source], source, overwrite=True)
-
-        self.assertTrue(source.exists())
-        self.assertEqual(
-            Document(source).paragraphs[0].text,
-            "Protected"
-        )
-
-    def test_17_zip_integrity(self):
-        import zipfile
-
-        path = self.temp_dir / "integrity.docx"
-        Document().save(path)
-
-        with zipfile.ZipFile(path) as archive:
-            self.assertIsNone(archive.testzip())
-
-
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
+      - name: Run all tests
+        run: python -m unittest discover -s tests -v
