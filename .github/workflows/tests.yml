@@ -37,24 +37,10 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-          allow-prereleases: true
 
-      - name: Locate and extract V2.0.0 ZIP
-        shell: python
+      - name: Verify and extract V2.0.0 ZIP
         run: |
-          import glob
-          import zipfile
-
-          files = glob.glob("AYML_Atlas_V2_0_0_CORRIGE.zip")
-
-          if len(files) != 1:
-              raise RuntimeError(
-                  f"Expected one corrected ZIP, found: {files}"
-              )
-
-          with zipfile.ZipFile(files[0]) as archive:
-              archive.testzip()
-              archive.extractall(".")
+          python -c "import glob,zipfile; files=glob.glob('AYML_Atlas_V2_0_0_CORRIGE.zip'); assert len(files)==1, f'Expected one ZIP, found {files}'; z=zipfile.ZipFile(files[0]); bad=z.testzip(); assert bad is None, f'Corrupted ZIP member: {bad}'; z.extractall('.')"
 
       - name: Install dependencies
         run: |
@@ -76,22 +62,10 @@ jobs:
           python AYML_Atlas_V2_0_0_FINAL/ayml.py --check
 
       - name: Run unit tests
+        working-directory: AYML_Atlas_V2_0_0_FINAL
         run: |
-          python -m unittest discover -s AYML_Atlas_V2_0_0_FINAL/tests -v
+          python -m unittest discover -s tests -v
 
       - name: Verify ZIP integrity
-        shell: python
         run: |
-          import zipfile
-
-          with zipfile.ZipFile(
-              "AYML_Atlas_V2_0_0_CORRIGE.zip"
-          ) as archive:
-              bad_file = archive.testzip()
-
-          if bad_file:
-              raise RuntimeError(
-                  f"Corrupted ZIP member: {bad_file}"
-              )
-
-          print("ZIP integrity: PASS")
+          python -c "import zipfile; z=zipfile.ZipFile('AYML_Atlas_V2_0_0_CORRIGE.zip'); bad=z.testzip(); assert bad is None, f'Corrupted ZIP member: {bad}'; print('ZIP integrity: PASS')"
