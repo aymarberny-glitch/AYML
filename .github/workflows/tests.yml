@@ -1,5 +1,4 @@
-
-name: AYML Atlas V2.0.0 CI
+name: AYML Atlas + Forge CI
 
 on:
   push:
@@ -19,53 +18,53 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - ubuntu-latest
-          - windows-latest
-        python-version:
-          - "3.10"
-          - "3.11"
-          - "3.12"
-          - "3.13"
-          - "3.14"
+        os: [ubuntu-latest, windows-latest]
+        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-
-      - name: Verify and extract V2.0.0 ZIP
-        run: |
-          python -c "import glob,zipfile; files=glob.glob('AYML_Atlas_V2_0_0_CORRIGE.zip'); assert len(files)==1, f'Expected one ZIP, found {files}'; z=zipfile.ZipFile(files[0]); bad=z.testzip(); assert bad is None, f'Corrupted ZIP member: {bad}'; z.extractall('.')"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-word.txt
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r AYML_Atlas_V2_0_0_FINAL/requirements.txt
-          python -m pip install -r AYML_Atlas_V2_0_0_FINAL/requirements-word.txt
+          python -m pip install -r requirements.txt -r requirements-word.txt
 
-      - name: Compile Python files
-        run: |
-          python -m compileall -q AYML_Atlas_V2_0_0_FINAL
+      - name: Check Python syntax
+        run: >-
+          python -m compileall -q
+          ayml.py ayml calculator.py dirs_ayml.py error_manager.py errors.py
+          executor.py excel_ayml.py files_ayml.py interpreter.py lexer.py
+          parser.py stdlib.py strings_ayml.py types_ayml.py tests
 
-      - name: Check AYML version
+      - name: Check AYML installation and runtime
         run: |
-          python AYML_Atlas_V2_0_0_FINAL/ayml.py --version
+          python ayml.py --version
+          python ayml.py --system-info
+          python ayml.py --check
 
-      - name: System diagnostics
-        run: |
-          python AYML_Atlas_V2_0_0_FINAL/ayml.py --system-info
-          python AYML_Atlas_V2_0_0_FINAL/ayml.py --check
+      - name: Run Atlas regression tests and Forge tests
+        run: python -m unittest discover -s tests -v
 
-      - name: Run unit tests
-        working-directory: AYML_Atlas_V2_0_0_FINAL
-        run: |
-          python -m unittest discover -s tests -v
+      - name: Validate Forge Web project
+        run: python ayml.py web check examples/web_demo
 
-      - name: Verify ZIP integrity
-        run: |
-          python -c "import zipfile; z=zipfile.ZipFile('AYML_Atlas_V2_0_0_CORRIGE.zip'); bad=z.testzip(); assert bad is None, f'Corrupted ZIP member: {bad}'; print('ZIP integrity: PASS')"
+      - name: Build Forge Web project
+        run: python ayml.py web build examples/web_demo --out .ci-web-dist --mode prod
+
+      - name: Upload generated Web build
+        if: always() && matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ayml-forge-web-build
+          path: .ci-web-dist/
+          if-no-files-found: ignore
