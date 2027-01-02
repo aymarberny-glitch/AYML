@@ -1,9 +1,14 @@
-name: AYML Atlas + Forge CI
+name: AYML Forge V2.2.0 - Linux and Windows Tests
 
 on:
   push:
-    branches: [main, master]
+    branches:
+      - main
+      - master
   pull_request:
+    branches:
+      - main
+      - master
   workflow_dispatch:
 
 permissions:
@@ -11,64 +16,80 @@ permissions:
 
 jobs:
   test:
-    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    name: Test ${{ matrix.os }} - Python ${{ matrix.python-version }}
+
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
 
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
-
-    defaults:
-      run:
-        working-directory: AYML_Forge_V2_1_0
+        os:
+          - ubuntu-latest
+          - windows-latest
+        python-version:
+          - "3.10"
+          - "3.11"
+          - "3.12"
+          - "3.13"
+          - "3.14"
 
     steps:
-      - name: Checkout repository
+      - name: Download repository
         uses: actions/checkout@v4
 
-      - name: Extract AYML Forge source archive
-        working-directory: .
-        run: python -c "from zipfile import ZipFile; ZipFile('AYML_Forge_V2_1_0_REVIEWED.zip').extractall('.')"
-
-      - name: Set up Python ${{ matrix.python-version }}
+      - name: Install Python
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
 
+      - name: Locate AYML Forge
+        shell: bash
+        run: |
+          if [ -f "ayml.py" ]; then
+            echo "AYML_DIR=." >> "$GITHUB_ENV"
+          elif [ -f "AYML_Forge_V2_2_0/ayml.py" ]; then
+            echo "AYML_DIR=AYML_Forge_V2_2_0" >> "$GITHUB_ENV"
+          else
+            echo "ERROR: AYML Forge source not found."
+            exit 1
+          fi
+
       - name: Install dependencies
+        shell: bash
         run: |
+          cd "$AYML_DIR"
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt -r requirements-word.txt
+          python -m pip install -r requirements.txt
+          if [ -f requirements-word.txt ]; then
+            python -m pip install -r requirements-word.txt
+          fi
 
-      - name: Check Python syntax
-        run: >-
-          python -m compileall -q
-          ayml.py ayml calculator.py dirs_ayml.py error_manager.py errors.py
-          executor.py excel_ayml.py files_ayml.py interpreter.py lexer.py
-          parser.py stdlib.py strings_ayml.py types_ayml.py tests
-
-      - name: Check AYML installation and runtime
+      - name: Compile Python files
+        shell: bash
         run: |
+          cd "$AYML_DIR"
+          python -m compileall -q .
+
+      - name: Check AYML version
+        shell: bash
+        run: |
+          cd "$AYML_DIR"
           python ayml.py --version
-          python ayml.py --system-info
+
+      - name: Check AYML system
+        shell: bash
+        run: |
+          cd "$AYML_DIR"
           python ayml.py --check
 
-      - name: Run Atlas regression tests and Forge tests
-        run: python -m unittest discover -s tests -v
+      - name: Check Design CLI
+        shell: bash
+        run: |
+          cd "$AYML_DIR"
+          python ayml.py design --help
 
-      - name: Validate Forge Web project
-        run: python ayml.py web check examples/web_demo
-
-      - name: Build Forge Web project
-        run: python ayml.py web build examples/web_demo --out .ci-web-dist --mode prod
-
-      - name: Upload generated Web build
-        if: always() && matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ayml-forge-web-build
-          path: AYML_Forge_V2_1_0/.ci-web-dist/
-          if-no-files-found: ignore
+      - name: Run complete test suite
+        shell: bash
+        run: |
+          cd "$AYML_DIR"
+          python -m unittest discover -s tests -v
