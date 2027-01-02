@@ -21,7 +21,6 @@ jobs:
     name: ${{ matrix.os }} - Python ${{ matrix.python-version }}
 
     runs-on: ${{ matrix.os }}
-
     timeout-minutes: 30
 
     strategy:
@@ -127,13 +126,14 @@ jobs:
 
           ayml_dir = candidates[0].parent
 
-          required_files = (
+          required_items = (
               "tests",
               "requirements.txt",
               "requirements-word.txt",
+              "interpreter.py",
           )
 
-          for required in required_files:
+          for required in required_items:
               if not (ayml_dir / required).exists():
                   raise SystemExit(
                       f"ERROR: Missing required item: {required}"
@@ -175,5 +175,7 @@ jobs:
           python -c "from pathlib import Path; p=Path(r'${{ env.AYML_DIR }}')/'tests'; assert p.is_dir(), f'Missing tests directory: {p}'; print('Tests directory OK')"
 
       - name: Run complete test suite
+        env:
+          PYTHONPATH: ${{ env.AYML_DIR }}
         run: |
           python -m unittest discover -s "${{ env.AYML_DIR }}/tests" -v
