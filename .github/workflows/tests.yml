@@ -9,73 +9,76 @@
           workspace = Path.cwd()
           temp = Path(os.environ["RUNNER_TEMP"])
 
-          archive_name = "AYML_Forge_V2_2_0.zip"
-          archive = workspace / archive_name
+          outer_name = "AYML_COMPLET_ARCHIVE_V0_8_A_V2_2_0_CORRIGE.zip"
+          inner_name = "AYML_Forge_V2_2_0.zip"
 
-          # Locate the exact Forge archive.
-          if not archive.is_file():
-              matches = list(workspace.rglob(archive_name))
-              matches = [
-                  path for path in matches
-                  if ".git" not in path.parts
-                  and "__pycache__" not in path.parts
+          outer_matches = list(workspace.rglob(outer_name))
+
+          if len(outer_matches) != 1:
+              raise SystemExit(
+                  f"ERROR: Expected one outer archive; "
+                  f"found {len(outer_matches)}."
+              )
+
+          outer_archive = outer_matches[0]
+          inner_archive = temp / inner_name
+
+          # Read the exact Forge ZIP from the main archive.
+          with zipfile.ZipFile(outer_archive, "r") as outer:
+              members = [
+                  name for name in outer.namelist()
+                  if Path(name).name == inner_name
               ]
 
-              if len(matches) != 1:
+              if len(members) != 1:
                   raise SystemExit(
-                      f"ERROR: Expected exactly one {archive_name}; "
-                      f"found {len(matches)}."
+                      f"ERROR: Expected one {inner_name}; "
+                      f"found {len(members)}."
                   )
 
-              archive = matches[0]
+              inner_archive.write_bytes(outer.read(members[0]))
 
           destination = temp / "AYML_Forge_V2_2_0"
           destination.mkdir(parents=True, exist_ok=True)
 
-          # Validate ZIP integrity and prevent path traversal.
-          with zipfile.ZipFile(archive) as z:
-              bad_file = z.testzip()
+          # Validate and extract the Forge ZIP.
+          with zipfile.ZipFile(inner_archive, "r") as archive:
+              bad_file = archive.testzip()
               if bad_file:
                   raise SystemExit(f"ERROR: Corrupt ZIP member: {bad_file}")
 
               base = destination.resolve()
 
-              for member in z.infolist():
+              for member in archive.infolist():
                   target = (destination / member.filename).resolve()
                   if not target.is_relative_to(base):
                       raise SystemExit(
                           f"ERROR: Unsafe ZIP path: {member.filename}"
                       )
 
-              z.extractall(destination)
+              archive.extractall(destination)
 
-          # Locate ayml.py only inside the extracted Forge archive.
           candidates = list(destination.rglob("ayml.py"))
 
           if len(candidates) != 1:
               raise SystemExit(
-                  "ERROR: Expected exactly one AYML Forge ayml.py; "
-                  f"found {len(candidates)}."
+                  f"ERROR: Expected one ayml.py; found {len(candidates)}."
               )
 
           ayml_dir = candidates[0].parent
 
-          if not (ayml_dir / "tests").is_dir():
-              raise SystemExit("ERROR: AYML Forge tests directory missing.")
+          for required in (
+              "tests",
+              "requirements.txt",
+              "requirements-word.txt",
+          ):
+              if not (ayml_dir / required).exists():
+                  raise SystemExit(f"ERROR: Missing {required}")
 
-          if not (ayml_dir / "requirements.txt").is_file():
-              raise SystemExit("ERROR: requirements.txt missing.")
-
-          if not (ayml_dir / "requirements-word.txt").is_file():
-              raise SystemExit("ERROR: requirements-word.txt missing.")
-
-          print(f"AYML Forge archive: {archive}")
-          print(f"AYML Forge source: {ayml_dir}")
+          print(f"Forge source: {ayml_dir}")
 
           with open(
-              os.environ["GITHUB_ENV"],
-              "a",
-              encoding="utf-8"
+              os.environ["GITHUB_ENV"], "a", encoding="utf-8"
           ) as env:
               env.write(f"AYML_DIR={ayml_dir.as_posix()}\n")
           PY
