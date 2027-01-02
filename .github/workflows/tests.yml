@@ -21,18 +21,22 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
 
+    defaults:
+      run:
+        working-directory: AYML_Forge_V2_1_0
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Extract AYML Forge source archive
+        working-directory: .
+        run: python -c "from zipfile import ZipFile; ZipFile('AYML_Forge_V2_1_0_REVIEWED.zip').extractall('.')"
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-          cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-word.txt
 
       - name: Install dependencies
         run: |
@@ -66,5 +70,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ayml-forge-web-build
-          path: .ci-web-dist/
+          path: AYML_Forge_V2_1_0/.ci-web-dist/
           if-no-files-found: ignore
