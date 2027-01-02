@@ -1,4 +1,4 @@
-- name: Locate and extract AYML Forge
+- name: Locate and extract AYML Forge V2.2.0
         shell: bash
         run: |
           python - <<'PY'
@@ -8,75 +8,74 @@
 
           workspace = Path.cwd()
           temp = Path(os.environ["RUNNER_TEMP"])
-          excluded = {".git", "__pycache__", ".venv", "venv"}
 
-          def find_ayml(directory):
-              for path in directory.rglob("ayml.py"):
-                  if not any(part in excluded for part in path.parts):
-                      return path.parent
-              return None
+          archive_name = "AYML_Forge_V2_2_0.zip"
+          archive = workspace / archive_name
 
-          ayml_dir = find_ayml(workspace)
+          # Locate the exact Forge archive.
+          if not archive.is_file():
+              matches = list(workspace.rglob(archive_name))
+              matches = [
+                  path for path in matches
+                  if ".git" not in path.parts
+                  and "__pycache__" not in path.parts
+              ]
 
-          # Extract archives recursively and search after each extraction.
-          search_roots = [workspace]
-          extracted = set()
+              if len(matches) != 1:
+                  raise SystemExit(
+                      f"ERROR: Expected exactly one {archive_name}; "
+                      f"found {len(matches)}."
+                  )
 
-          for level in range(5):
-              if ayml_dir:
-                  break
+              archive = matches[0]
 
-              new_roots = []
+          destination = temp / "AYML_Forge_V2_2_0"
+          destination.mkdir(parents=True, exist_ok=True)
 
-              for search_root in search_roots:
-                  for archive in search_root.rglob("*.zip"):
-                      if archive in extracted:
-                          continue
+          # Validate ZIP integrity and prevent path traversal.
+          with zipfile.ZipFile(archive) as z:
+              bad_file = z.testzip()
+              if bad_file:
+                  raise SystemExit(f"ERROR: Corrupt ZIP member: {bad_file}")
 
-                      extracted.add(archive)
+              base = destination.resolve()
 
-                      destination = (
-                          temp / f"ayml_extract_{level}" / archive.stem
+              for member in z.infolist():
+                  target = (destination / member.filename).resolve()
+                  if not target.is_relative_to(base):
+                      raise SystemExit(
+                          f"ERROR: Unsafe ZIP path: {member.filename}"
                       )
-                      destination.mkdir(parents=True, exist_ok=True)
 
-                      try:
-                          with zipfile.ZipFile(archive) as z:
-                              base = destination.resolve()
+              z.extractall(destination)
 
-                              for member in z.infolist():
-                                  target = (destination / member.filename).resolve()
-                                  if not target.is_relative_to(base):
-                                      raise ValueError("Unsafe ZIP path")
+          # Locate ayml.py only inside the extracted Forge archive.
+          candidates = list(destination.rglob("ayml.py"))
 
-                              z.extractall(destination)
+          if len(candidates) != 1:
+              raise SystemExit(
+                  "ERROR: Expected exactly one AYML Forge ayml.py; "
+                  f"found {len(candidates)}."
+              )
 
-                          print(f"Extracted: {archive.name}")
+          ayml_dir = candidates[0].parent
 
-                          # Search immediately after extraction.
-                          ayml_dir = find_ayml(destination)
+          if not (ayml_dir / "tests").is_dir():
+              raise SystemExit("ERROR: AYML Forge tests directory missing.")
 
-                          if ayml_dir:
-                              break
+          if not (ayml_dir / "requirements.txt").is_file():
+              raise SystemExit("ERROR: requirements.txt missing.")
 
-                          new_roots.append(destination)
+          if not (ayml_dir / "requirements-word.txt").is_file():
+              raise SystemExit("ERROR: requirements-word.txt missing.")
 
-                      except (OSError, ValueError, zipfile.BadZipFile) as error:
-                          print(f"Archive error: {error}")
+          print(f"AYML Forge archive: {archive}")
+          print(f"AYML Forge source: {ayml_dir}")
 
-                  if ayml_dir:
-                      break
-
-              search_roots = new_roots
-
-          if not ayml_dir:
-              raise SystemExit("ERROR: AYML ayml.py was not found.")
-
-          # Use forward slashes for Bash compatibility on Windows.
-          ayml_path = ayml_dir.as_posix()
-
-          print(f"AYML source found: {ayml_path}")
-
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write(f"AYML_DIR={ayml_path}\n")
+          with open(
+              os.environ["GITHUB_ENV"],
+              "a",
+              encoding="utf-8"
+          ) as env:
+              env.write(f"AYML_DIR={ayml_dir.as_posix()}\n")
           PY
