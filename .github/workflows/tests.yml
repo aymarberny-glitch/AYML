@@ -1,4 +1,53 @@
-- name: Locate and extract AYML Forge V2.2.0
+name: AYML Forge V2.2.0 - Linux and Windows Tests
+
+on:
+  push:
+    branches:
+      - main
+      - master
+
+  pull_request:
+    branches:
+      - main
+      - master
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} - Python ${{ matrix.python-version }}
+
+    runs-on: ${{ matrix.os }}
+
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+        python-version:
+          - '3.10'
+          - '3.11'
+          - '3.12'
+          - '3.13'
+          - '3.14'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          allow-prereleases: true
+
+      - name: Locate and extract AYML Forge V2.2.0
         shell: bash
         run: |
           python - <<'PY'
@@ -9,21 +58,26 @@
           workspace = Path.cwd()
           temp = Path(os.environ["RUNNER_TEMP"])
 
-          outer_name = "AYML_COMPLET_ARCHIVE_V0_8_A_V2_2_0_CORRIGE.zip"
+          outer_name = (
+              "AYML_COMPLET_ARCHIVE_V0_8_A_V2_2_0_CORRIGE.zip"
+          )
           inner_name = "AYML_Forge_V2_2_0.zip"
 
-          outer_matches = list(workspace.rglob(outer_name))
+          outer_archive = workspace / outer_name
 
-          if len(outer_matches) != 1:
-              raise SystemExit(
-                  f"ERROR: Expected one outer archive; "
-                  f"found {len(outer_matches)}."
-              )
+          if not outer_archive.is_file():
+              matches = list(workspace.rglob(outer_name))
 
-          outer_archive = outer_matches[0]
+              if len(matches) != 1:
+                  raise SystemExit(
+                      f"ERROR: Expected one outer archive; "
+                      f"found {len(matches)}."
+                  )
+
+              outer_archive = matches[0]
+
           inner_archive = temp / inner_name
 
-          # Read the exact Forge ZIP from the main archive.
           with zipfile.ZipFile(outer_archive, "r") as outer:
               members = [
                   name for name in outer.namelist()
@@ -41,16 +95,21 @@
           destination = temp / "AYML_Forge_V2_2_0"
           destination.mkdir(parents=True, exist_ok=True)
 
-          # Validate and extract the Forge ZIP.
           with zipfile.ZipFile(inner_archive, "r") as archive:
               bad_file = archive.testzip()
+
               if bad_file:
-                  raise SystemExit(f"ERROR: Corrupt ZIP member: {bad_file}")
+                  raise SystemExit(
+                      f"ERROR: Corrupt ZIP member: {bad_file}"
+                  )
 
               base = destination.resolve()
 
               for member in archive.infolist():
-                  target = (destination / member.filename).resolve()
+                  target = (
+                      destination / member.filename
+                  ).resolve()
+
                   if not target.is_relative_to(base):
                       raise SystemExit(
                           f"ERROR: Unsafe ZIP path: {member.filename}"
@@ -62,23 +121,59 @@
 
           if len(candidates) != 1:
               raise SystemExit(
-                  f"ERROR: Expected one ayml.py; found {len(candidates)}."
+                  f"ERROR: Expected one ayml.py; "
+                  f"found {len(candidates)}."
               )
 
           ayml_dir = candidates[0].parent
 
-          for required in (
+          required_files = (
               "tests",
               "requirements.txt",
               "requirements-word.txt",
-          ):
+          )
+
+          for required in required_files:
               if not (ayml_dir / required).exists():
-                  raise SystemExit(f"ERROR: Missing {required}")
+                  raise SystemExit(
+                      f"ERROR: Missing required item: {required}"
+                  )
 
           print(f"Forge source: {ayml_dir}")
 
           with open(
-              os.environ["GITHUB_ENV"], "a", encoding="utf-8"
+              os.environ["GITHUB_ENV"],
+              "a",
+              encoding="utf-8"
           ) as env:
-              env.write(f"AYML_DIR={ayml_dir.as_posix()}\n")
+              env.write(
+                  f"AYML_DIR={ayml_dir.as_posix()}\n"
+              )
           PY
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r "${{ env.AYML_DIR }}/requirements.txt"
+          python -m pip install -r "${{ env.AYML_DIR }}/requirements-word.txt"
+
+      - name: Python syntax check
+        run: |
+          python -m compileall -q "${{ env.AYML_DIR }}"
+
+      - name: AYML system diagnostics
+        run: |
+          python "${{ env.AYML_DIR }}/ayml.py" --version
+          python "${{ env.AYML_DIR }}/ayml.py" --check
+
+      - name: AYML Design CLI check
+        run: |
+          python "${{ env.AYML_DIR }}/ayml.py" design --help
+
+      - name: Verify test directory
+        run: |
+          python -c "from pathlib import Path; p=Path(r'${{ env.AYML_DIR }}')/'tests'; assert p.is_dir(), f'Missing tests directory: {p}'; print('Tests directory OK')"
+
+      - name: Run complete test suite
+        run: |
+          python -m unittest discover -s "${{ env.AYML_DIR }}/tests" -v
