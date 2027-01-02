@@ -19,7 +19,6 @@ permissions:
 jobs:
   test:
     name: ${{ matrix.os }} - Python ${{ matrix.python-version }}
-
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
 
@@ -65,15 +64,21 @@ jobs:
           outer_archive = workspace / outer_name
 
           if not outer_archive.is_file():
-              matches = list(workspace.rglob(outer_name))
+              matches = [
+                  p for p in workspace.rglob(outer_name)
+                  if ".git" not in p.parts
+              ]
 
               if len(matches) != 1:
                   raise SystemExit(
-                      f"ERROR: Expected one outer archive; "
+                      f"ERROR: Expected one outer archive, "
                       f"found {len(matches)}."
                   )
 
               outer_archive = matches[0]
+
+          if not zipfile.is_zipfile(outer_archive):
+              raise SystemExit("ERROR: Outer archive is invalid.")
 
           inner_archive = temp / inner_name
 
@@ -85,7 +90,7 @@ jobs:
 
               if len(members) != 1:
                   raise SystemExit(
-                      f"ERROR: Expected one {inner_name}; "
+                      f"ERROR: Expected one {inner_name}, "
                       f"found {len(members)}."
                   )
 
@@ -120,26 +125,26 @@ jobs:
 
           if len(candidates) != 1:
               raise SystemExit(
-                  f"ERROR: Expected one ayml.py; "
+                  f"ERROR: Expected one ayml.py, "
                   f"found {len(candidates)}."
               )
 
           ayml_dir = candidates[0].parent
 
-          required_items = (
+          required_items = [
+              "interpreter.py",
               "tests",
               "requirements.txt",
               "requirements-word.txt",
-              "interpreter.py",
-          )
+          ]
 
-          for required in required_items:
-              if not (ayml_dir / required).exists():
+          for item in required_items:
+              if not (ayml_dir / item).exists():
                   raise SystemExit(
-                      f"ERROR: Missing required item: {required}"
+                      f"ERROR: Missing required item: {item}"
                   )
 
-          print(f"Forge source: {ayml_dir}")
+          print(f"AYML Forge source: {ayml_dir}")
 
           with open(
               os.environ["GITHUB_ENV"],
@@ -150,6 +155,11 @@ jobs:
                   f"AYML_DIR={ayml_dir.as_posix()}\n"
               )
           PY
+
+      - name: Verify AYML source location
+        working-directory: ${{ env.AYML_DIR }}
+        run: |
+          python -c "from pathlib import Path; assert Path('ayml.py').is_file(); assert Path('interpreter.py').is_file(); assert Path('tests').is_dir(); print('AYML Forge source verified')"
 
       - name: Install dependencies
         run: |
@@ -162,20 +172,20 @@ jobs:
           python -m compileall -q "${{ env.AYML_DIR }}"
 
       - name: AYML system diagnostics
+        working-directory: ${{ env.AYML_DIR }}
         run: |
-          python "${{ env.AYML_DIR }}/ayml.py" --version
-          python "${{ env.AYML_DIR }}/ayml.py" --check
+          python ayml.py --version
+          python ayml.py --check
 
       - name: AYML Design CLI check
+        working-directory: ${{ env.AYML_DIR }}
         run: |
-          python "${{ env.AYML_DIR }}/ayml.py" design --help
-
-      - name: Verify test directory
-        run: |
-          python -c "from pathlib import Path; p=Path(r'${{ env.AYML_DIR }}')/'tests'; assert p.is_dir(), f'Missing tests directory: {p}'; print('Tests directory OK')"
+          python ayml.py design --help
 
       - name: Run complete test suite
+        working-directory: ${{ env.AYML_DIR }}
         env:
-          PYTHONPATH: ${{ env.AYML_DIR }}
+          PYTHONPATH: .
+          PYTHONUTF8: "1"
         run: |
-          python -m unittest discover -s "${{ env.AYML_DIR }}/tests" -v
+          python -m unittest discover -s tests -v
