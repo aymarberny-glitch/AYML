@@ -5,10 +5,12 @@ on:
     branches:
       - main
       - master
+
   pull_request:
     branches:
       - main
       - master
+
   workflow_dispatch:
 
 permissions:
@@ -16,7 +18,7 @@ permissions:
 
 jobs:
   test:
-    name: Test ${{ matrix.os }} - Python ${{ matrix.python-version }}
+    name: ${{ matrix.os }} - Python ${{ matrix.python-version }}
 
     runs-on: ${{ matrix.os }}
 
@@ -26,6 +28,7 @@ jobs:
         os:
           - ubuntu-latest
           - windows-latest
+
         python-version:
           - "3.10"
           - "3.11"
@@ -34,32 +37,89 @@ jobs:
           - "3.14"
 
     steps:
-      - name: Download repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Python
+      - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Locate AYML Forge
+      - name: Locate and extract AYML Forge
         shell: bash
         run: |
-          if [ -f "ayml.py" ]; then
-            echo "AYML_DIR=." >> "$GITHUB_ENV"
-          elif [ -f "AYML_Forge_V2_2_0/ayml.py" ]; then
-            echo "AYML_DIR=AYML_Forge_V2_2_0" >> "$GITHUB_ENV"
-          else
-            echo "ERROR: AYML Forge source not found."
-            exit 1
-          fi
+          python - <<'PY'
+          import os
+          import zipfile
+          from pathlib import Path
+
+          root = Path.cwd()
+          excluded = {".git", "__pycache__", ".venv", "venv"}
+          
+          def find_ayml():
+              for path in root.rglob("ayml.py"):
+                  if not any(part in excluded for part in path.parts):
+                      return path.parent
+              return None
+
+          ayml_dir = find_ayml()
+
+          # Extract ZIP archives if source code is not directly available.
+          for level in range(3):
+              if ayml_dir:
+                  break
+
+              archives = list(root.rglob("*.zip"))
+
+              for archive in archives:
+                  if "__pycache__" in archive.parts:
+                      continue
+
+                  try:
+                      destination = (
+                          Path(os.environ["RUNNER_TEMP"])
+                          / f"ayml_source_{level}"
+                          / archive.stem
+                      )
+                      destination.mkdir(parents=True, exist_ok=True)
+
+                      with zipfile.ZipFile(archive) as z:
+                          for member in z.infolist():
+                              target = (destination / member.filename).resolve()
+                              if not target.is_relative_to(destination.resolve()):
+                                  raise ValueError("Unsafe ZIP path")
+                          z.extractall(destination)
+
+                      ayml_dir = find_ayml()
+                      if ayml_dir:
+                          break
+
+                      root = destination
+
+                  except (zipfile.BadZipFile, OSError, ValueError) as error:
+                      print(f"Cannot extract {archive}: {error}")
+
+          if not ayml_dir:
+              raise SystemExit(
+                  "ERROR: ayml.py not found. Check the repository or ZIP archive."
+              )
+
+          print(f"AYML source found: {ayml_dir}")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write(f"AYML_DIR={ayml_dir}\n")
+          PY
 
       - name: Install dependencies
         shell: bash
         run: |
           cd "$AYML_DIR"
+
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
+
+          if [ -f requirements.txt ]; then
+            python -m pip install -r requirements.txt
+          fi
+
           if [ -f requirements-word.txt ]; then
             python -m pip install -r requirements-word.txt
           fi
@@ -82,11 +142,21 @@ jobs:
           cd "$AYML_DIR"
           python ayml.py --check
 
-      - name: Check Design CLI
+      - name: Check AYML Design CLI
         shell: bash
         run: |
           cd "$AYML_DIR"
           python ayml.py design --help
+
+      - name: Verify test directory
+        shell: bash
+        run: |
+          cd "$AYML_DIR"
+
+          if [ ! -d tests ]; then
+            echo "ERROR: tests directory not found."
+            exit 1
+          fi
 
       - name: Run complete test suite
         shell: bash
